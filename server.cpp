@@ -43,9 +43,7 @@ void handle_client(int client_fd) {
 
 }
 
-int main() {
-    Log("starting server");
-
+int create_server() {
     // 1. create socket file descriptor
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
 
@@ -59,7 +57,6 @@ int main() {
 
 
     // 3. create address struct to tell compiler that we wait some localhost:8080 for connections
-
     sockaddr_in addr{}; // this is a struct that contains the address and port of the server
 
     addr.sin_family = AF_INET; // this means we are using IPv4
@@ -76,14 +73,22 @@ int main() {
 
     Log("okay our server is now listening for connections... waitin for someone to connect...");
 
+    return server_fd;
+}
+
+void accept_connections(int server_fd) {
     while (true) {
-
-        // 6. accept connections
         int client_fd = accept(server_fd, nullptr, nullptr);
-
         std::thread(handle_client, client_fd).detach(); // make server handle multiple clients at the same time
-
     }
+}
+
+int main() {
+    Log("starting server");
+
+    int server_fd = create_server();
+
+    accept_connections(server_fd);
 
     Log("ok im done, closing server");
 
