@@ -3,44 +3,29 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <string>
-#include <thread>
 
+#include "event_loop.h"
 #include "log.h"
 
-void handle_client(int client_fd) {
-    Log("[" + std::to_string(client_fd) + "] client connected");
+bool handle_client(EventLoop&, int client_fd) {
+    char response[1024]{0};
+    int n = recv(client_fd, response, sizeof(response) - 1, 0);
 
-    std::string greeting = "hello client plzzzz text me something brooooo\n";
-    send(client_fd, greeting.c_str(), greeting.size(), 0);
-
-    while (true) {
-
-        // 8. read from client
-        char response[1024]{0};
-
-        int n = recv(client_fd, response, sizeof(response) - 1, 0);
-
-        if (n <= 0) {
-            break;
-        }
-
-        if (response[n - 1] == '\n') {
-            response[n - 1] = '\0';
-        }
-
-        Log("[" + std::to_string(client_fd) + "] sent us some shit: " + response);
-
-        std::string response_message = "thank you for the message brooooo: i got it like this:\n";
-
-        // 9. send response to client
-        send(client_fd, response_message.c_str(), response_message.size(), 0);
-
+    if (n <= 0) {
+        Log("[" + std::to_string(client_fd) + "] disconnected");
+        close(client_fd);
+        return false;
     }
 
-    Log("[" + std::to_string(client_fd) + "] disconnected");
+    if (response[n - 1] == '\n') {
+        response[n - 1] = '\0';
+    }
 
-    close(client_fd);
+    Log("[" + std::to_string(client_fd) + "] sent us some shit: " + response);
 
+    std::string response_message = "thank you for the message brooooo: i got it like this:\n";
+    send(client_fd, response_message.c_str(), response_message.size(), 0);
+    return true;
 }
 
 int create_server() {
@@ -76,21 +61,43 @@ int create_server() {
     return server_fd;
 }
 
-void accept_connections(int server_fd) {
-    while (true) {
-        int client_fd = accept(server_fd, nullptr, nullptr);
-        std::thread(handle_client, client_fd).detach(); // make server handle multiple clients at the same time
+bool accept_clients(EventLoop& loop, int server_fd) {
+    // 9. if the server file descriptor is ready to be read, accept the connection.
+    int client_fd = accept(server_fd, nullptr, nullptr);
+
+    if (client_fd == -1) {
+        return true;
     }
+
+    // 11. log the client connected.
+    Log("[" + std::to_string(client_fd) + "] client connected");
+
+    // 12. send a greeting to the client.
+    std::string greeting = "hello client plzzzz text me something brooooo\n";
+    send(client_fd, greeting.c_str(), greeting.size(), 0);
+
+    // 10. watch this client: the loop will call handle_client when the socket is ready to be read.
+    loop.create_task(client_fd, handle_client);
+    
+    return true;
 }
 
-int main() {
+void start_server(EventLoop& loop) {
     Log("starting server");
 
     int server_fd = create_server();
 
-    accept_connections(server_fd);
+    loop.create_task(server_fd, accept_clients);
+}
+
+int main() {
+    EventLoop loop;
+
+    start_server(loop);
+
+    loop.run_forever();
 
     Log("ok im done, closing server");
 
-    close(server_fd);
+    return 0;
 }
