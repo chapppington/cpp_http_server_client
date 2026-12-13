@@ -1,3 +1,2 @@
-simple c++ tcp server client example
+simple async c++ tcp server client example using select syscall (python like async)
 
-1. create socket file descriptor, which returns just integer number, why would i do this idk... but ok
