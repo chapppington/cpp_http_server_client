@@ -1,5 +1,5 @@
-#include "server.h"
-#include "log.h"
+#include "./server/server.h"
+#include "./utils/log.h"
 
 int main() {
     Server server(1337);
