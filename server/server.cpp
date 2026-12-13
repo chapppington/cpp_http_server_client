@@ -62,12 +62,12 @@ bool Server::accept_clients(int server_fd){
     send(client_fd, greeting.c_str(), greeting.size(), 0);
 
     // 10. watch this client: the loop will call handle_client when the socket is ready to be read.
-    watch(client_fd, &Server::handle_client);
+    watch(client_fd, &Server::handle_client_message);
     
     return true;
 };
 
-bool Server::handle_client(int client_socket_fd){
+bool Server::handle_client_message(int client_socket_fd){
     char response[1024]{0};
     int n = recv(client_socket_fd, response, sizeof(response) - 1, 0);
 

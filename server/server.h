@@ -13,7 +13,7 @@ private:
 
     int create_server();
     bool accept_clients(int server_fd);
-    bool handle_client(int client_socket_fd);
+    bool handle_client_message(int client_socket_fd);
     bool handle_server_command(int fd);
     bool send_message_to_client(int client_fd, std::string message);
     bool broadcast_message_to_all_clients(std::string message);
