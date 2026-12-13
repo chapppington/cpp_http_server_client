@@ -2,7 +2,7 @@
 
 #include <sys/select.h>
 
-void EventLoop::create_task(int fd, std::function<bool(EventLoop&, int)> handler) {
+void EventLoop::create_task(int fd, std::function<bool(int)> handler) {
     // 1. store the file descriptor and the function to call when it is ready to be read.
     tasks.push_back(Task{fd, std::move(handler)});
 }
@@ -10,7 +10,7 @@ void EventLoop::create_task(int fd, std::function<bool(EventLoop&, int)> handler
 void EventLoop::run_forever() {
     // okay this is how real gangsters make event loop with c++ using select system call.
 
-    while (true) {
+    while (m_running) {
         // 2. create a file descriptor set
         fd_set read_fds; // fd_set is a struct with 32 bits integer array.
 
@@ -56,10 +56,8 @@ void EventLoop::run_forever() {
 
             // copy: handler may create_task and reallocate tasks
             // 17. handle the ready file descriptor.
-            std::function<bool(EventLoop&, int)> handler = tasks[i].handler;
-            
-            // thats why each handler should have first argument as EventLoop& and second argument as the ready file descriptor.
-            bool keep = handler(*this, fd);
+            std::function<bool(int)> handler = tasks[i].handler;
+            bool keep = handler(fd);
 
             if (!keep) {
                 // 18. if the handler is done with this socket, remove it from the list.
@@ -71,4 +69,8 @@ void EventLoop::run_forever() {
             i++;
         }
     }
+}
+
+void EventLoop::stop() {
+    m_running = false;
 }

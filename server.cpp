@@ -1,34 +1,12 @@
+#include "server.h"
+#include "log.h"
+
 #include <sys/socket.h>
 #include <netinet/in.h>
-#include <arpa/inet.h>
 #include <unistd.h>
 #include <string>
 
-#include "event_loop.h"
-#include "log.h"
-
-bool handle_client(EventLoop&, int client_fd) {
-    char response[1024]{0};
-    int n = recv(client_fd, response, sizeof(response) - 1, 0);
-
-    if (n <= 0) {
-        Log("[" + std::to_string(client_fd) + "] disconnected");
-        close(client_fd);
-        return false;
-    }
-
-    if (response[n - 1] == '\n') {
-        response[n - 1] = '\0';
-    }
-
-    Log("[" + std::to_string(client_fd) + "] sent us some shit: " + response);
-
-    std::string response_message = "thank you for the message brooooo: i got it like this:\n";
-    send(client_fd, response_message.c_str(), response_message.size(), 0);
-    return true;
-}
-
-int create_server() {
+int Server::create_server(){
     // 1. create socket file descriptor
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
 
@@ -40,12 +18,11 @@ int create_server() {
     int opt = 1;
     setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
-
     // 3. create address struct to tell compiler that we wait some localhost:8080 for connections
     sockaddr_in addr{}; // this is a struct that contains the address and port of the server
 
     addr.sin_family = AF_INET; // this means we are using IPv4
-    addr.sin_port = htons(1337); // this means we are using port 1337
+    addr.sin_port = htons(m_port); // this means we are using port 1337
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // this means we are using localhost 127.0.0.1. Loopback is a number for localhost.
 
     // 4. bind the socket to the address and port
@@ -59,11 +36,19 @@ int create_server() {
     Log("okay our server is now listening for connections... waitin for someone to connect...");
 
     return server_fd;
+};
+
+void Server::watch(int fd, bool (Server::*method)(int)) {
+    m_event_loop.create_task(fd, [this, method](int ready_fd) {
+        return (this->*method)(ready_fd);
+    });
 }
 
-bool accept_clients(EventLoop& loop, int server_fd) {
+bool Server::accept_clients(int server_fd){
     // 9. if the server file descriptor is ready to be read, accept the connection.
     int client_fd = accept(server_fd, nullptr, nullptr);
+
+    m_client_fds.push_back(client_fd);
 
     if (client_fd == -1) {
         return true;
@@ -77,27 +62,92 @@ bool accept_clients(EventLoop& loop, int server_fd) {
     send(client_fd, greeting.c_str(), greeting.size(), 0);
 
     // 10. watch this client: the loop will call handle_client when the socket is ready to be read.
-    loop.create_task(client_fd, handle_client);
+    watch(client_fd, &Server::handle_client);
     
+    return true;
+};
+
+bool Server::handle_client(int client_socket_fd){
+    char response[1024]{0};
+    int n = recv(client_socket_fd, response, sizeof(response) - 1, 0);
+
+    if (n <= 0) {
+        Log("[" + std::to_string(client_socket_fd) + "] disconnected");
+        close(client_socket_fd);
+        return false;
+    }
+
+    if (response[n - 1] == '\n') {
+        response[n - 1] = '\0';
+    }
+
+    Log("[" + std::to_string(client_socket_fd) + "] sent us some shit: " + response);
+
+    return true;
+};
+
+bool Server::handle_server_command(int){
+    std::string command;
+    std::getline(std::cin, command);
+
+    auto space = command.find(' ');
+    std::string name = command.substr(0, space);
+    std::string message = space == std::string::npos ? "" : command.substr(space + 1);
+
+    if(name == "/quit"){
+        stop();
+        return false;
+    }
+
+    if (name == "/broadcast") {
+        broadcast_message_to_all_clients(message + "\n");
+        return true;
+    }
+
+    Log("unknown command: " + name);
+
     return true;
 }
 
-void start_server(EventLoop& loop) {
-    Log("starting server");
+bool Server::broadcast_message_to_all_clients(std::string message){
+    for(const auto& client_fd : m_client_fds){
+        send_message_to_client(client_fd, message);
+    }
 
-    int server_fd = create_server();
-
-    loop.create_task(server_fd, accept_clients);
+    return true;
 }
 
-int main() {
-    EventLoop loop;
+bool Server::send_message_to_client(int client_fd, std::string message){
+    send(client_fd, message.c_str(), message.size(), 0);
+    return true;
+}
 
-    start_server(loop);
+void Server::start(){
+    if (m_server_socket_fd == -1) {
+        Log("server socket fd is -1, cannot start server");
+        return;
+    }
 
-    loop.run_forever();
+    Log("starting server");
 
-    Log("ok im done, closing server");
+    watch(m_server_socket_fd, &Server::accept_clients);
+    watch(STDIN_FILENO, &Server::handle_server_command);
 
-    return 0;
+    Log("server started");
+
+    m_event_loop.run_forever();
+};
+
+void Server::stop(){
+    Log("stopping server");
+
+    shutdown(m_server_socket_fd, SHUT_RDWR);
+    close(m_server_socket_fd);
+
+    m_server_socket_fd = -1;
+
+    m_client_fds.clear();
+    m_event_loop.stop();
+
+    Log("server stopped");
 }
