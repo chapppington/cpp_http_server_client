@@ -10,22 +10,18 @@ int Server::create_server(){
     // 1. create socket file descriptor
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
 
-    Log("server fd: " + std::to_string(server_fd));
-
     // 2. set socket options so we won't have to wait for the port to be released
-
-    // main reason to set this is to allow the server to restart without waiting for the port to be released
     int opt = 1;
     setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
-    // 3. create address struct to tell compiler that we wait some localhost:8080 for connections
+    // 3. create address struct to tell compiler that we want some localhost:8080 for connections
     sockaddr_in addr{}; // this is a struct that contains the address and port of the server
 
     addr.sin_family = AF_INET; // this means we are using IPv4
     addr.sin_port = htons(m_port); // this means we are using port 1337
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // this means we are using localhost 127.0.0.1. Loopback is a number for localhost.
 
-    // 4. bind the socket to the address and port
+    // 4. bind the socket to the address and port, type cast to sockaddr cus bind wants it. 
     bind(server_fd, (sockaddr*)&addr, sizeof(addr));
 
     Log("yaaay we bound socket to our localhost:1337");
@@ -94,7 +90,7 @@ bool Server::handle_server_command(int){
     std::string name = command.substr(0, space);
     std::string message = space == std::string::npos ? "" : command.substr(space + 1);
 
-    if(name == "/quit"){
+    if(name == "/stop"){
         stop();
         return false;
     }

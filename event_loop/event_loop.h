@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <vector>
+#include <sys/select.h>
 
 class EventLoop {
 public:
@@ -17,6 +18,12 @@ private:
         std::function<bool(int)> handler;
     };
 
-    std::vector<Task> tasks;
+    int prepare_fds();
+    void wait_for_events(int max_fd);
+    void process_ready_tasks();
+
+    std::vector<Task> m_tasks; // dynamic array with Tasks structs
+    fd_set m_read_fds; // fd_set is a struct with 32 bits integer array.
+
     bool m_running {true};
 };

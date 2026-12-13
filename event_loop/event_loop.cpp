@@ -4,73 +4,79 @@
 
 void EventLoop::create_task(int fd, std::function<bool(int)> handler) {
     // 1. store the file descriptor and the function to call when it is ready to be read.
-    tasks.push_back(Task{fd, std::move(handler)});
+    m_tasks.push_back(Task{fd, std::move(handler)});
 }
 
 void EventLoop::run_forever() {
-    // okay this is how real gangsters make event loop with c++ using select system call.
-
     while (m_running) {
-        // 2. create a file descriptor set
-        fd_set read_fds; // fd_set is a struct with 32 bits integer array.
-
-        // 3. zero out the file descriptor set
-        FD_ZERO(&read_fds);
-
-        // 5. initialize the maximum file descriptor. select needs the highest file descriptor it should watch.
-        int max_fd = 0;
-
-        // 6. add every task file descriptor to the file descriptor set
-        for (const Task& task : tasks) {
-            FD_SET(task.fd, &read_fds); // add file descriptor to the file descriptor set.
-
-            if (task.fd > max_fd) {
-                // the client file descriptor is always higher than the server file descriptor. (server is 3, first client will be 4, etc.)
-                // So we need to increment the max_fd to the highest file descriptor.
-                // So we can track all the file descriptors.
-                max_fd = task.fd;
-            }
-        }
-
-        // so now we have a fd_set with server and client file descriptors and we know the highest file descriptor value.
-
-        // 7. pass the file descriptor set to the select system call.
-        // first argument is the highest file descriptor value + 1. why we passing it? because select system call needs to know the highest file descriptor to watch. why it needs to know it?
-        // second argument is the file descriptor set to watch.
-        // third argument is the file descriptor set to watch for write operations.
-        // fourth argument is the file descriptor set to watch for error operations.
-        // fifth argument is the timeout. (nullptr means no timeout and infinite wait)
-        select(max_fd + 1, &read_fds, nullptr, nullptr, nullptr); // select system call will block the program until one of the file descriptors is ready to be read.
-
-        // 13. check if any of the file descriptors are ready to be read.
-        for (size_t i = 0; i < tasks.size();) {
-            // 14. get the file descriptor.
-            int fd = tasks[i].fd;
-
-            // 15. check if the file descriptor is ready to be read.
-            if (!FD_ISSET(fd, &read_fds)) {
-                // 16. if the file descriptor is not ready to be read, skip to the next file descriptor.
-                i++;
-                continue;
-            }
-
-            // copy: handler may create_task and reallocate tasks
-            // 17. handle the ready file descriptor.
-            std::function<bool(int)> handler = tasks[i].handler;
-            bool keep = handler(fd);
-
-            if (!keep) {
-                // 18. if the handler is done with this socket, remove it from the list.
-                tasks.erase(tasks.begin() + i);
-                continue;
-            }
-
-            // 19. increment the index to check the next file descriptor.
-            i++;
-        }
+        int max_fd = prepare_fds();
+        wait_for_events(max_fd);
+        process_ready_tasks();
     }
 }
 
 void EventLoop::stop() {
     m_running = false;
 }
+
+int EventLoop::prepare_fds() {
+    // zero out file descriptors set
+    FD_ZERO(&m_read_fds); 
+
+    // create max_fd variable so select will not iterate through 256 process descriptors every tick, will do only max_fd + 1
+    int max_fd = 0;
+
+    // add tasks file descriptors to our descriptors set (struct with array)
+    for (const Task& task : m_tasks) {
+
+        // add fd to set so we can watch it using select syscall
+        FD_SET(task.fd, &m_read_fds);
+
+        // if there is new fd increase maximum count value
+        if (task.fd > max_fd) {
+            max_fd = task.fd; // maximum will equal last added descriptor to our set
+        }
+    }
+
+    return max_fd;
+}
+
+void EventLoop::wait_for_events(int max_fd) {
+    select(max_fd + 1, &m_read_fds, nullptr, nullptr, nullptr);
+}
+
+void EventLoop::process_ready_tasks() {
+
+    // for each task
+    for (size_t i = 0; i < m_tasks.size();) {
+
+        // get task's file descritor
+        int fd = m_tasks[i].fd;
+
+        // if its not ready skip it
+        if (!FD_ISSET(fd, &m_read_fds)) {
+            i++;
+            continue;
+        }
+
+        // then if its ready 
+
+        // we need to copy handler cus it can call create_task() and reallocate memory of m_tasks
+        std::function<bool(int)> handler = m_tasks[i].handler;
+
+        // call task's function which we wanted as task
+        bool keep = handler(fd);
+
+        // if the handler is done with this file descriptor, remove it's task from the list. Basically means do we need to keep this task in loop or not.
+        // when our function which we created as task will return false then it will be removed from event loop.
+        if (!keep) {
+            // remove finished task from our tasks vector
+            m_tasks.erase(m_tasks.begin() + i);
+            // and move on to next one
+            continue;
+        }
+
+        i++;
+    }
+}
+
